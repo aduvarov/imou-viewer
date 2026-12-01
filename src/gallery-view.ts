@@ -62,7 +62,7 @@ export function escapeHtml(value: string) {
 }
 
 function page(title: string, content: string, header = '', mainClass = '') {
-  return `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)} · Imou</title><style>${styles}</style>${mainClass === 'feed' ? '<script src="/gallery-filters.js" defer></script>' : ''}</head><body>${header}<main class="${mainClass}">${content}</main></body></html>`;
+  return `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)} · Imou</title><style>${styles}</style></head><body>${header}<main class="${mainClass}">${content}</main>${mainClass === 'feed' ? `<script>${filterScript}</script>` : ''}</body></html>`;
 }
 
 function time(date: Date) {

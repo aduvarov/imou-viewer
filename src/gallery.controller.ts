@@ -1,5 +1,6 @@
 import { BadRequestException, Controller, Get, Header, NotFoundException, Param, Query, StreamableFile } from '@nestjs/common';
 import { Prisma, SnapshotSource } from '@prisma/client';
+import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -13,6 +14,7 @@ import { Card, eventPage, feedPage, filterScript } from './gallery-view';
 
 const pageSize = 24;
 const csp = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+const feedScriptHash = createHash('sha256').update(filterScript).digest('base64');
 const frameSelect = { id: true, source: true, status: true, fileName: true, dueAt: true, requestedAt: true } as const;
 const alarmSelect = {
   id: true, groupAnchorId: true, deviceId: true, channelId: true, msgType: true, labelType: true, occurredAt: true, captureLeader: true,
@@ -45,7 +47,7 @@ export class GalleryController {
   @Get()
   @Header('Content-Type', 'text/html; charset=utf-8')
   @Header('Cache-Control', 'private, no-store')
-  @Header('Content-Security-Policy', csp + "; script-src 'self'")
+  @Header('Content-Security-Policy', csp + `; script-src 'sha256-${feedScriptHash}'`)
   @Header('Referrer-Policy', 'no-referrer')
   async feed(@Query() query: Record<string, unknown>) {
     const filter = galleryFilters(query);
@@ -103,14 +105,6 @@ export class GalleryController {
       { occurredAt: { [op]: anchor.occurredAt } },
       { occurredAt: anchor.occurredAt, id: { [op]: anchor.id } },
     ] };
-  }
-
-  @Get('gallery-filters.js')
-  @Header('Content-Type', 'text/javascript; charset=utf-8')
-  @Header('Cache-Control', 'private, max-age=300')
-  @Header('X-Content-Type-Options', 'nosniff')
-  filtersScript() {
-    return filterScript;
   }
 
   @Get('events/:id')
