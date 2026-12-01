@@ -8,6 +8,7 @@ export const kindNames: Record<Kind, string> = {
   vehicle: 'Автомобиль',
   motion: 'Движение',
   intrusion: 'Вторжение в зону',
+  trip: 'Пересечение линии',
 };
 
 const timeZone = 'Asia/Almaty';
@@ -72,18 +73,21 @@ export function kindFilter(kind: Kind): Prisma.AlarmWhereInput {
   const person = 'detection.person.detected';
   const vehicle = 'detection.vehicle.detected';
   const motion = 'detection.motion.detected';
+  const trip = 'detection.trip.detected';
+  const explicitKinds = [person, vehicle, trip];
+  if (kind === 'trip') return { msgType: trip };
   if (kind === 'person' || kind === 'vehicle') {
     return { OR: [
       { msgType: kind === 'person' ? person : vehicle },
-      { msgType: { notIn: [person, vehicle] }, labelType: kind === 'person' ? 'humanAlarm' : 'carAlarm' },
+      { msgType: { notIn: explicitKinds }, labelType: kind === 'person' ? 'humanAlarm' : 'carAlarm' },
     ] };
   }
   const withoutKnownLabel: Prisma.AlarmWhereInput = {
     OR: [{ labelType: null }, { labelType: { notIn: ['humanAlarm', 'carAlarm', 'motionAlarm'] } }],
   };
   if (kind === 'motion') return {
-    msgType: { notIn: [person, vehicle] },
+    msgType: { notIn: explicitKinds },
     OR: [{ labelType: 'motionAlarm' }, { msgType: motion, ...withoutKnownLabel }],
   };
-  return { msgType: { notIn: [person, vehicle, motion] }, ...withoutKnownLabel };
+  return { msgType: { notIn: [...explicitKinds, motion] }, ...withoutKnownLabel };
 }

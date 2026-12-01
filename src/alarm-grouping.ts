@@ -4,6 +4,8 @@ const groupWindowMs = 5000;
 
 export function alarmKind({ msgType, labelType }: Pick<Alarm, 'msgType' | 'labelType'>) {
   switch (msgType) {
+    case 'detection.trip.detected':
+      return 'trip';
     case 'detection.person.detected':
       return 'person';
     case 'detection.vehicle.detected':
@@ -36,7 +38,7 @@ function closestDetector(motion: Alarm, detectors: Alarm[]): number | null {
 
 export async function groupAlarm(tx: Prisma.TransactionClient, alarm: Alarm) {
   const kind = alarmKind(alarm);
-  if (kind === 'intrusion') return;
+  if (kind === 'intrusion' || kind === 'trip') return;
   const time = alarm.occurredAt.getTime();
   const range = kind === 'motion' ? groupWindowMs : 2 * groupWindowMs;
   const nearby = await tx.alarm.findMany({
