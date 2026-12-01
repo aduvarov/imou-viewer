@@ -1,5 +1,6 @@
 import { Injectable, OnModuleDestroy } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { setTimeout as delay } from 'node:timers/promises';
 import { Database } from './database';
 import { ImageError, ImageStorage } from './image-storage';
 import { ImouClient, ImouError } from './imou-client';
@@ -102,7 +103,7 @@ export class SnapshotWorker implements OnModuleDestroy {
         await this.db.snapshot.update({ where: { id: job.id }, data: { url } });
       }
       phase = 'download';
-      const fileName = await this.storage.save(job.id, url);
+      const fileName = await this.saveImage(job, url);
       await this.db.snapshot.update({
         where: { id: job.id },
         data: { status: 'saved', fileName, url: null },
@@ -115,6 +116,20 @@ export class SnapshotWorker implements OnModuleDestroy {
         : error instanceof ImageError ? error.message : `${phase}-failed`;
       await this.finish(job, 'failed', reason);
     }
+  }
+
+  private async saveImage(job: Job, url: string): Promise<string> {
+    // Ссылка на текущий кадр может появиться до того, как файл станет доступен в хранилище.
+    const retryDelays = job.source === 'current' ? [500, 1000, 2000] : [];
+    for (const waitMs of retryDelays) {
+      try {
+        return await this.storage.save(job.id, url);
+      } catch (error) {
+        if (!(error instanceof ImageError) || error.message !== 'image-http-404' || this.stopping) throw error;
+      }
+      await delay(waitMs);
+    }
+    return this.storage.save(job.id, url);
   }
 
   private async finish(job: Job, status: 'skipped' | 'failed', failure: string) {
