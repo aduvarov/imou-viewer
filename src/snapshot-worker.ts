@@ -4,6 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { Database } from './database';
 import { ImageError, ImageStorage } from './image-storage';
 import { ImouClient, ImouError } from './imou-client';
+import { SnapshotJpeg } from './snapshot-jpeg';
 
 const captureGraceMs = 2500;
 const captureIntervalMs = 1000;
@@ -19,7 +20,12 @@ export class SnapshotWorker implements OnModuleDestroy {
   private readonly lastCapture = new Map<string, number>();
   private stopping = false;
 
-  constructor(private readonly db: Database, private readonly imou: ImouClient, private readonly storage: ImageStorage) {}
+  constructor(
+    private readonly db: Database,
+    private readonly imou: ImouClient,
+    private readonly storage: ImageStorage,
+    private readonly jpeg: SnapshotJpeg,
+  ) {}
 
   start() {
     this.timer = setInterval(() => {
@@ -119,6 +125,9 @@ export class SnapshotWorker implements OnModuleDestroy {
         where: { id: job.id },
         data: { status: 'saved', fileName, url: null },
       });
+      if (fileName.endsWith('.dhav')) {
+        await this.jpeg.ensure(job.id).catch(() => console.warn('Оригинал Imou сохранён. JPEG пока недоступен.'));
+      }
     } catch (error) {
       // Ошибку записи в БД оставляем для повторной обработки из сохранённого состояния.
       if (error instanceof Prisma.PrismaClientKnownRequestError ||

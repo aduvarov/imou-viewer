@@ -7,6 +7,7 @@ import { alarmKind } from './alarm-grouping';
 import { Settings } from './config';
 import { Database } from './database';
 import { GalleryDecoder } from './gallery-decoder';
+import { SnapshotJpeg } from './snapshot-jpeg';
 import { galleryFilters, kindFilter, positiveId } from './gallery-query';
 import { Card, eventPage, feedPage } from './gallery-view';
 
@@ -27,7 +28,12 @@ const imageTypes = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
 
 @Controller()
 export class GalleryController {
-  constructor(private readonly db: Database, private readonly settings: Settings, private readonly decoder: GalleryDecoder) {}
+  constructor(
+    private readonly db: Database,
+    private readonly settings: Settings,
+    private readonly decoder: GalleryDecoder,
+    private readonly jpeg: SnapshotJpeg,
+  ) {}
 
   private cameras() {
     return [...this.settings.cameras].map(([key, name], index) => {
@@ -142,22 +148,18 @@ export class GalleryController {
     const id = positiveId(rawId);
     const frame = await this.db.snapshot.findUnique({
       where: { id },
-      select: { fileName: true, status: true, alarm: { select: { deviceId: true } } },
+      select: { fileName: true, status: true },
     });
     const suffix = /^(?:[1-9]\d*)\.(jpg|png|webp|dhav)$/.exec(frame?.fileName ?? '')?.[1];
     if (!frame || !this.viewable(frame) || !suffix) throw new NotFoundException();
-    const path = join(this.settings.snapshotDir, `${id}.${suffix}`);
+    const fileName = suffix === 'dhav' ? await this.jpeg.ensure(id) : `${id}.${suffix}`;
+    const path = join(this.settings.snapshotDir, fileName);
     const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW).catch(() => { throw new NotFoundException(); });
     try {
       const info = await file.stat();
       if (!info.isFile() || info.size > 16 * 1024 * 1024) throw new NotFoundException();
-      if (suffix === 'dhav') {
-        const bytes = await this.decoder.decode(await file.readFile(), frame.alarm.deviceId);
-        await file.close();
-        return new StreamableFile(bytes, { type: 'image/jpeg' });
-      }
       return new StreamableFile(file.createReadStream(), {
-        type: imageTypes[suffix as keyof typeof imageTypes], length: info.size,
+        type: imageTypes[suffix === 'dhav' ? 'jpg' : suffix as keyof typeof imageTypes], length: info.size,
       });
     } catch (error) {
       await file.close();

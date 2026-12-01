@@ -10,10 +10,11 @@ import { ImageStorage } from './image-storage';
 import { SnapshotWorker } from './snapshot-worker';
 import { GalleryController } from './gallery.controller';
 import { GalleryDecoder } from './gallery-decoder';
+import { SnapshotJpeg } from './snapshot-jpeg';
 
 @Module({
   controllers: [CallbackController, GalleryController],
-  providers: [Database, Settings, ImouClient, ImageStorage, SnapshotWorker, GalleryDecoder],
+  providers: [Database, Settings, ImouClient, ImageStorage, SnapshotWorker, GalleryDecoder, SnapshotJpeg],
 })
 class AppModule {}
 
