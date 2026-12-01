@@ -36,6 +36,25 @@ function dayStart(input: string, next = false) {
   return new Date(+day - minutes * 60000);
 }
 
+export interface GalleryFilterValues {
+  cameras: string[];
+  kinds: Kind[];
+  from: string;
+  to: string;
+}
+
+export const datePresets = {
+  today: 'Сегодня',
+  yesterday: 'Вчера',
+  last3: 'За 3 дня',
+};
+
+function daysBefore(day: string, days: number) {
+  const date = new Date(`${day}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() - days);
+  return date.toISOString().slice(0, 10);
+}
+
 export function galleryFilters(query: Record<string, unknown>) {
   function value(key: string) {
     const item = query[key];
@@ -43,23 +62,52 @@ export function galleryFilters(query: Record<string, unknown>) {
     if (typeof item !== 'string') throw new BadRequestException('Некорректный фильтр');
     return item;
   }
-  const camera = value('camera');
-  const type = value('type');
+  function selection(key: string): string[] {
+    const input = query[key];
+    const items = input == null ? [] : Array.isArray(input) ? input : [input];
+    if (items.some(item => typeof item !== 'string')) throw new BadRequestException('Некорректный фильтр');
+    return [...new Set<string>(items.filter(Boolean))];
+  }
+  const cameras = selection('camera');
+  const kinds = selection('type') as Kind[];
+  if (kinds.some(kind => !Object.hasOwn(kindNames, kind))) throw new BadRequestException('Неизвестный детектор');
+
   const today = localDate.format(new Date());
+  const yesterday = daysBefore(today, 1);
+  const threeDaysAgo = daysBefore(today, 2);
+  const range = value('range');
+  if (range && !Object.hasOwn(datePresets, range)) throw new BadRequestException('Неизвестный период');
   const useDefaultPeriod = !Object.hasOwn(query, 'from') && !Object.hasOwn(query, 'to');
-  const from = useDefaultPeriod ? today : value('from');
-  const to = useDefaultPeriod ? today : value('to');
-  const before = value('before');
-  if (type && !Object.hasOwn(kindNames, type)) throw new BadRequestException('Неизвестный детектор');
+  let from = useDefaultPeriod ? today : value('from');
+  let to = useDefaultPeriod ? today : value('to');
+  if (range) {
+    from = range === 'today' ? today : range === 'yesterday' ? yesterday : threeDaysAgo;
+    to = range === 'yesterday' ? yesterday : today;
+  }
   if (from && to && from > to) throw new BadRequestException('Проверьте порядок дат');
   const dates = { gte: from ? dayStart(from) : undefined, lt: to ? dayStart(to, true) : undefined };
+  const before = value('before');
+  const after = value('after');
+  if (before && after) throw new BadRequestException('Некорректная страница');
+  const preset = from === today && to === today ? 'today'
+    : from === yesterday && to === yesterday ? 'yesterday'
+      : from === threeDaysAgo && to === today ? 'last3' : '';
   return {
-    values: { camera, type, from, to },
+    values: { cameras, kinds, from, to },
     dates,
-    canReset: Boolean(camera || type || from !== today || to !== today),
-    kind: (type || undefined) as Kind | undefined,
-    before: before ? positiveId(before) : undefined,
+    preset,
+    canReset: cameras.length > 0 || kinds.length > 0 || preset !== 'today',
+    cursor: before ? { key: 'before' as const, id: positiveId(before) }
+      : after ? { key: 'after' as const, id: positiveId(after) } : undefined,
   };
+}
+
+export function feedParams(values: GalleryFilterValues, cursor?: { key: 'before' | 'after'; id: number }) {
+  const params = new URLSearchParams({ from: values.from, to: values.to });
+  for (const camera of values.cameras) params.append('camera', camera);
+  for (const kind of values.kinds) params.append('type', kind);
+  if (cursor) params.set(cursor.key, String(cursor.id));
+  return params.toString();
 }
 
 export function positiveId(value: string) {

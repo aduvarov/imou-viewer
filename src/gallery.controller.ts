@@ -8,8 +8,8 @@ import { Settings } from './config';
 import { Database } from './database';
 import { GalleryDecoder } from './gallery-decoder';
 import { SnapshotJpeg } from './snapshot-jpeg';
-import { galleryFilters, kindFilter, positiveId } from './gallery-query';
-import { Card, eventPage, feedPage } from './gallery-view';
+import { feedParams, galleryFilters, kindFilter, positiveId } from './gallery-query';
+import { Card, eventPage, feedPage, filterScript } from './gallery-view';
 
 const pageSize = 24;
 const csp = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
@@ -45,45 +45,72 @@ export class GalleryController {
   @Get()
   @Header('Content-Type', 'text/html; charset=utf-8')
   @Header('Cache-Control', 'private, no-store')
-  @Header('Content-Security-Policy', csp)
+  @Header('Content-Security-Policy', csp + "; script-src 'self'")
   @Header('Referrer-Policy', 'no-referrer')
   async feed(@Query() query: Record<string, unknown>) {
     const filter = galleryFilters(query);
     const cameras = this.cameras();
-    const camera = cameras.find(c => c.key === filter.values.camera);
-    if (filter.values.camera && !camera) throw new BadRequestException('Неизвестная камера');
-    const types = filter.kind ? kindFilter(filter.kind) : undefined;
-    const before = filter.before ? await this.db.alarm.findUnique({
-      where: { id: filter.before }, select: { id: true, occurredAt: true },
-    }) : undefined;
-    if (filter.before && !before) throw new NotFoundException();
+    const selected = cameras.filter(camera => filter.values.cameras.includes(camera.key));
+    if (selected.length !== filter.values.cameras.length) throw new BadRequestException('Неизвестная камера');
 
+    const types = filter.values.kinds.map(kindFilter);
+    const where: Prisma.AlarmWhereInput = {
+      groupAnchorId: null,
+      occurredAt: filter.dates,
+      AND: [
+        ...(selected.length ? [{ OR: selected.map(({ deviceId, channelId }) => ({ deviceId, channelId })) }] : []),
+        ...(types.length ? [{ OR: [...types, { groupMembers: { some: { OR: types } } }] }] : []),
+      ],
+    };
+
+    const anchor = filter.cursor ? await this.db.alarm.findUnique({
+      where: { id: filter.cursor.id }, select: { id: true, occurredAt: true },
+    }) : undefined;
+    if (filter.cursor && !anchor) throw new NotFoundException();
+
+    const movingNewer = filter.cursor?.key === 'after';
+    const order = movingNewer ? 'asc' : 'desc';
     const groups = await this.db.alarm.findMany({
-      where: {
-        groupAnchorId: null,
-        deviceId: camera?.deviceId,
-        channelId: camera?.channelId,
-        occurredAt: filter.dates,
-        AND: [
-          ...(types ? [{ OR: [types, { groupMembers: { some: types } }] }] : []),
-          ...(before ? [{ OR: [
-            { occurredAt: { lt: before.occurredAt } },
-            { occurredAt: before.occurredAt, id: { lt: before.id } },
-          ] }] : []),
-        ],
-      },
-      orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
+      where: anchor ? { AND: [where, this.relativeTo(anchor, movingNewer)] } : where,
+      orderBy: [{ occurredAt: order }, { id: order }],
       take: pageSize + 1,
       select: groupSelect,
     });
-    let next: string | undefined;
-    if (groups.length > pageSize) {
-      groups.pop();
-      const params = new URLSearchParams(filter.values);
-      params.set('before', String(groups[groups.length - 1].id));
-      next = `/?${params}`;
-    }
-    return feedPage(groups.map(group => this.describe(group).card), cameras, filter.values, filter.canReset, next);
+    const hasMoreInDirection = groups.length > pageSize;
+    if (hasMoreInDirection) groups.pop();
+    if (movingNewer) groups.reverse();
+
+    const first = groups[0];
+    const last = groups.at(-1);
+    const oppositeAnchor = movingNewer ? last : first;
+    const hasOpposite = anchor && oppositeAnchor ? Boolean(await this.db.alarm.findFirst({
+      where: { AND: [where, this.relativeTo(oppositeAnchor, !movingNewer)] },
+      select: { id: true },
+    })) : false;
+    const hasNewer = movingNewer ? hasMoreInDirection : hasOpposite;
+    const hasOlder = movingNewer ? hasOpposite : hasMoreInDirection;
+
+    return feedPage(groups.map(group => this.describe(group).card), cameras, filter, {
+      newer: hasNewer && first ? `/?${feedParams(filter.values, { key: 'after', id: first.id })}` : undefined,
+      older: hasOlder && last ? `/?${feedParams(filter.values, { key: 'before', id: last.id })}` : undefined,
+      current: feedParams(filter.values, filter.cursor),
+    });
+  }
+
+  private relativeTo(anchor: { occurredAt: Date; id: number }, newer: boolean): Prisma.AlarmWhereInput {
+    const op = newer ? 'gt' : 'lt';
+    return { OR: [
+      { occurredAt: { [op]: anchor.occurredAt } },
+      { occurredAt: anchor.occurredAt, id: { [op]: anchor.id } },
+    ] };
+  }
+
+  @Get('gallery-filters.js')
+  @Header('Content-Type', 'text/javascript; charset=utf-8')
+  @Header('Cache-Control', 'private, max-age=300')
+  @Header('X-Content-Type-Options', 'nosniff')
+  filtersScript() {
+    return filterScript;
   }
 
   @Get('events/:id')
@@ -91,7 +118,7 @@ export class GalleryController {
   @Header('Cache-Control', 'private, no-store')
   @Header('Content-Security-Policy', csp)
   @Header('Referrer-Policy', 'no-referrer')
-  async event(@Param('id') rawId: string) {
+  async event(@Param('id') rawId: string, @Query() query: Record<string, unknown>) {
     const id = positiveId(rawId);
     const alarm = await this.db.alarm.findUnique({ where: { id }, select: groupSelect });
     if (!alarm) throw new NotFoundException();
@@ -112,7 +139,9 @@ export class GalleryController {
         : current.length > 0 && captured < current.length ? `Дополнительные снимки: ${captured} из ${current.length}.` : '',
       encrypted ? 'Тревожный оригинал сохранён. Для просмотра требуется декодер Imou.' : '',
     ].filter(Boolean).join(' ');
-    return eventPage(card, frames, note);
+    const filter = galleryFilters(query);
+    const back = Object.keys(query).length ? `/?${feedParams(filter.values, filter.cursor)}#event-${card.id}` : '/';
+    return eventPage(card, frames, note, back);
   }
 
   private describe(group: Group) {
