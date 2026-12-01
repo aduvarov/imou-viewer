@@ -17,6 +17,11 @@ const displayTime = new Intl.DateTimeFormat('ru-KZ', {
   hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
 });
 export const localTime = (date: Date) => displayTime.format(date);
+const listTime = new Intl.DateTimeFormat('ru-KZ', {
+  timeZone, day: '2-digit', month: '2-digit', year: 'numeric',
+  hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+});
+export const localListTime = (date: Date) => listTime.format(date);
 
 function dayStart(input: string, next = false) {
   if (!/^[1-9]\d{3}-\d{2}-\d{2}$/.test(input)) throw new BadRequestException('Некорректная дата');
