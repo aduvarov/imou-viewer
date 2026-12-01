@@ -4,8 +4,9 @@ import { NestFactory } from '@nestjs/core';
 import { access, constants, mkdir } from 'node:fs/promises';
 import { ConfigError, Settings } from './config';
 import { Database } from './database';
+import { CallbackController } from './callback.controller';
 
-@Module({ providers: [Database, Settings] })
+@Module({ controllers: [CallbackController], providers: [Database, Settings] })
 class AppModule {}
 
 async function bootstrap() {
