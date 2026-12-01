@@ -1,4 +1,4 @@
-import { Kind, kindNames, localTime, localListTime } from './gallery-query';
+import { Kind, kindNames, localTime } from './gallery-query';
 
 const styles = `
 :root{color-scheme:dark;--bg:#0e1519;--panel:#172127;--line:#34454c;--text:#f0f6f5;--muted:#adbec0;--accent:#9ae5cc}
@@ -23,14 +23,14 @@ label{display:grid;gap:4px;min-width:0;font-size:.84rem;color:var(--muted)}
 select,input,button{width:100%;min-width:0;min-height:44px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);font:inherit;font-size:16px}
 button{background:var(--accent);color:#10241d;font-weight:700;cursor:pointer}
 .feed{max-width:1800px;padding:8px 12px 36px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.feed .grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));align-items:start}
+.feed .grid{grid-template-columns:repeat(3,minmax(0,1fr));align-items:start}
 .card,figure,.empty{border:1px solid var(--line);border-radius:12px;background:var(--panel)}
 .card{display:block;position:relative;overflow:hidden;border:0;border-radius:7px;text-decoration:none;color:inherit}
 .card:hover .copy{color:var(--accent)}.card:focus-visible{outline-offset:-3px}
 .card h2{margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.85rem;line-height:1.25}
-.copy{position:absolute;inset:auto 0 0;display:grid;gap:2px;padding:12px 9px 6px;color:#fff;background:linear-gradient(transparent,#000a 30%,#000e)}
-.card-meta{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:0 8px;font-size:.75rem;line-height:1.25}
-.card time{color:inherit;font-size:inherit;white-space:nowrap;font-variant-numeric:tabular-nums}
+.copy{position:absolute;inset:auto 0 0;display:flex;align-items:baseline;justify-content:space-between;gap:8px;
+padding:12px 9px 6px;color:#fff;background:linear-gradient(transparent,#000d 40%,#000e)}
+.card-meta{min-width:0;max-width:58%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.75rem;line-height:1.25}
 .card--no-image .copy{position:static;padding:8px 9px;background:none}
 .no-image{color:var(--muted);font-size:.75rem}
 .image{display:grid;place-items:center;aspect-ratio:16/9;background:#0b1114;color:var(--muted);overflow:hidden}
@@ -41,7 +41,8 @@ time,.note{display:block;color:var(--muted);font-size:.88rem}.note{margin:6px 0 
 .tags{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
 .tag{padding:2px 8px;border-radius:5px;font-size:.8rem;color:#c7f4e5;background:#243c36}
 nav{margin-top:18px}.back{display:inline-block;margin-bottom:14px}.empty{color:var(--muted)}
-@media(max-width:640px){.feed{padding:2px 0 24px}.feed .grid{grid-template-columns:1fr;gap:3px}.feed .card{border-radius:0}.feed nav,.feed>.empty{margin-inline:12px}}
+@media(max-width:1000px){.feed .grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:640px){.feed{padding:2px 0 24px}.feed .grid{grid-template-columns:1fr;gap:10px}.feed .card{border-radius:0}.feed nav,.feed>.empty{margin-inline:12px}}
 @media(max-width:550px){main:not(.feed){padding-top:24px}.series{grid-template-columns:1fr}}
 @media(max-width:360px){.filters{grid-template-columns:1fr}}
 `;
@@ -54,8 +55,8 @@ function page(title: string, content: string, header = '', mainClass = '') {
   return `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)} · Imou</title><style>${styles}</style></head><body>${header}<main class="${mainClass}">${content}</main></body></html>`;
 }
 
-function time(date: Date, compact = false) {
-  return `<time datetime="${date.toISOString()}">${escapeHtml(compact ? localListTime(date) : localTime(date))}</time>`;
+function time(date: Date) {
+  return `<time datetime="${date.toISOString()}">${escapeHtml(localTime(date))}</time>`;
 }
 
 function tags(kinds: Kind[]) {
@@ -79,12 +80,12 @@ function feedCard(card: Card) {
   return `<a class="card${card.previewId ? '' : ' card--no-image'}" href="/events/${card.id}">
     ${card.previewId ? `<div class="image">${image(card.previewId, '')}</div>` : ''}
     <div class="copy"><h2 title="${escapeHtml(card.camera)}">${escapeHtml(card.camera)}</h2>
-      <div class="card-meta"><span>${detectors}${card.previewId ? '' : ' <span class="no-image">· Кадра нет</span>'}</span>
-        ${time(card.occurredAt, true)}</div></div></a>`;
+      <span class="card-meta" title="${escapeHtml(detectors)}">${escapeHtml(detectors)}${card.previewId ? '' : ' <span class="no-image">· Кадра нет</span>'}</span>
+    </div></a>`;
 }
 
 export function feedPage(cards: Card[], cameras: { key: string; name: string }[],
-                         filters: { camera: string; type: string; from: string; to: string }, next?: string) {
+                         filters: { camera: string; type: string; from: string; to: string }, canReset: boolean, next?: string) {
   const option = (value: string, label: string, selected: string) =>
     `<option value="${escapeHtml(value)}"${selected === value ? ' selected' : ''}>${escapeHtml(label)}</option>`;
   const active = Number(Boolean(filters.camera)) + Number(Boolean(filters.type)) + Number(Boolean(filters.from || filters.to));
@@ -96,7 +97,7 @@ export function feedPage(cards: Card[], cameras: { key: string; name: string }[]
       <label>Детектор<select name="type">${option('', 'Все детекторы', filters.type)}${Object.entries(kindNames).map(([k, v]) => option(k, v, filters.type)).join('')}</select></label>
       <label>С даты<input type="date" name="from" value="${escapeHtml(filters.from)}"></label>
       <label>По дату<input type="date" name="to" value="${escapeHtml(filters.to)}"></label>
-      <div class="filter-actions"><button type="submit">Показать</button>${active ? '<a href="/">Сбросить</a>' : ''}</div>
+      <div class="filter-actions"><button type="submit">Показать</button>${canReset ? '<a href="/">Сбросить</a>' : ''}</div>
     </form></details></div></header>`;
   return page('Архив тревог', `${cards.length ? `<div class="grid">${cards.map(feedCard).join('')}</div>`
       : '<p class="empty">По выбранным фильтрам тревог нет.</p>'}

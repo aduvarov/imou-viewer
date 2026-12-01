@@ -17,11 +17,9 @@ const displayTime = new Intl.DateTimeFormat('ru-KZ', {
   hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
 });
 export const localTime = (date: Date) => displayTime.format(date);
-const listTime = new Intl.DateTimeFormat('ru-KZ', {
-  timeZone, day: '2-digit', month: '2-digit', year: 'numeric',
-  hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+const localDate = new Intl.DateTimeFormat('sv-SE', {
+  timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
 });
-export const localListTime = (date: Date) => listTime.format(date);
 
 function dayStart(input: string, next = false) {
   if (!/^[1-9]\d{3}-\d{2}-\d{2}$/.test(input)) throw new BadRequestException('Некорректная дата');
@@ -46,8 +44,10 @@ export function galleryFilters(query: Record<string, unknown>) {
   }
   const camera = value('camera');
   const type = value('type');
-  const from = value('from');
-  const to = value('to');
+  const today = localDate.format(new Date());
+  const useDefaultPeriod = !Object.hasOwn(query, 'from') && !Object.hasOwn(query, 'to');
+  const from = useDefaultPeriod ? today : value('from');
+  const to = useDefaultPeriod ? today : value('to');
   const before = value('before');
   if (type && !Object.hasOwn(kindNames, type)) throw new BadRequestException('Неизвестный детектор');
   if (from && to && from > to) throw new BadRequestException('Проверьте порядок дат');
@@ -55,6 +55,7 @@ export function galleryFilters(query: Record<string, unknown>) {
   return {
     values: { camera, type, from, to },
     dates,
+    canReset: Boolean(camera || type || from !== today || to !== today),
     kind: (type || undefined) as Kind | undefined,
     before: before ? positiveId(before) : undefined,
   };

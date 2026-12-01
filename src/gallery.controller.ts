@@ -73,11 +73,11 @@ export class GalleryController {
     let next: string | undefined;
     if (groups.length > pageSize) {
       groups.pop();
-      const params = new URLSearchParams(Object.entries(filter.values).filter(([, value]) => value));
+      const params = new URLSearchParams(filter.values);
       params.set('before', String(groups[groups.length - 1].id));
       next = `/?${params}`;
     }
-    return feedPage(groups.map(group => this.describe(group).card), cameras, filter.values, next);
+    return feedPage(groups.map(group => this.describe(group).card), cameras, filter.values, filter.canReset, next);
   }
 
   @Get('events/:id')
