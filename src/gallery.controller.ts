@@ -181,12 +181,12 @@ export class GalleryController {
     try {
       const info = await file.stat();
       if (!info.isFile() || info.size > 16 * 1024 * 1024) throw new NotFoundException();
-      return new StreamableFile(file.createReadStream(), {
-        type: imageTypes[suffix === 'dhav' ? 'jpg' : suffix as keyof typeof imageTypes], length: info.size,
+      const bytes = await file.readFile();
+      return new StreamableFile(bytes, {
+        type: imageTypes[suffix === 'dhav' ? 'jpg' : suffix as keyof typeof imageTypes],
       });
-    } catch (error) {
+    } finally {
       await file.close();
-      throw error;
     }
   }
 }
