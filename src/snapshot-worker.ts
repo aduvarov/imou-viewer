@@ -7,7 +7,7 @@ import { ImouClient, ImouError } from './imou-client';
 
 const captureGraceMs = 2500;
 const captureIntervalMs = 1000;
-const alarmSelect = { deviceId: true, channelId: true } as const;
+const alarmSelect = { deviceId: true, channelId: true, captureLeader: true } as const;
 type Job = Prisma.SnapshotGetPayload<{ include: { alarm: { select: typeof alarmSelect } } }>;
 
 @Injectable()
@@ -49,7 +49,14 @@ export class SnapshotWorker implements OnModuleDestroy {
     const include = { alarm: { select: alarmSelect } };
     const options = { include, orderBy: [{ dueAt: 'asc' as const }, { id: 'asc' as const }], take: 6 };
     const [captures, downloads] = await Promise.all([
-      this.db.snapshot.findMany({ ...options, where: { ...pending, source: 'current', url: null } }),
+      this.db.snapshot.findMany({ ...options, where: {
+        ...pending, source: 'current', url: null,
+        OR: [
+          { alarm: { captureLeader: true } },
+          { requestedAt: { not: null } },
+          { dueAt: { lt: new Date(Date.now() - captureGraceMs) } },
+        ],
+      } }),
       this.db.snapshot.findMany({ ...options, where: { ...pending, url: { not: null } } }),
     ]);
     for (const job of [...captures, ...downloads]) {
@@ -78,7 +85,7 @@ export class SnapshotWorker implements OnModuleDestroy {
           return;
         }
         if (Date.now() > job.dueAt.getTime() + captureGraceMs) {
-          await this.finish(job, 'skipped', 'capture-window-expired');
+          await this.finish(job, 'skipped', job.alarm.captureLeader ? 'capture-window-expired' : 'grouped-alarm');
           return;
         }
         const token = await this.imou.accessToken();
@@ -93,7 +100,11 @@ export class SnapshotWorker implements OnModuleDestroy {
         this.startingCaptures.add(key);
         let capture: Promise<string>;
         try {
-          await this.db.snapshot.update({ where: { id: job.id }, data: { requestedAt: new Date(now) } });
+          const claimed = await this.db.snapshot.updateMany({
+            where: { id: job.id, status: 'pending', requestedAt: null, alarm: { captureLeader: true } },
+            data: { requestedAt: new Date(now) },
+          });
+          if (!claimed.count) return;
           this.lastCapture.set(key, Date.now());
           capture = this.imou.capture(token, job.alarm.deviceId, job.alarm.channelId);
         } finally {

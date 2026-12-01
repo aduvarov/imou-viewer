@@ -3,6 +3,7 @@ import {
   Param, Post, ServiceUnavailableException, UnsupportedMediaTypeException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { groupAlarm } from './alarm-grouping';
 import { authenticatedPayload, equalSecret } from './callback-auth';
 import { isObject, Settings } from './config';
 import { Database } from './database';
@@ -74,12 +75,15 @@ export class CallbackController {
     }
 
     try {
-      await this.db.alarm.create({ data: {
-        deviceId, channelId, alarmId, msgType, occurredAt,
-        receivedAt, picUrls, thumbUrl,
-        labelType: typeof labelType === 'string' ? labelType : null,
-        snapshots: { create: snapshots },
-      } });
+      await this.db.$transaction(async tx => {
+        const alarm = await tx.alarm.create({ data: {
+          deviceId, channelId, alarmId, msgType, occurredAt,
+          receivedAt, picUrls, thumbUrl,
+          labelType: typeof labelType === 'string' ? labelType : null,
+          snapshots: { create: snapshots },
+        } });
+        await groupAlarm(tx, alarm);
+      });
     } catch (error: unknown) {
       // Единственный пользовательский уникальный ключ — (deviceId, channelId, alarmId).
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return 'ok';

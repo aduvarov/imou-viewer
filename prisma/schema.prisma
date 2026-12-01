@@ -8,19 +8,25 @@ datasource db {
 }
 
 model Alarm {
-  id         Int      @id @default(autoincrement())
-  deviceId   String
-  channelId  String
-  alarmId    String
-  msgType    String
-  occurredAt DateTime
-  receivedAt DateTime @default(now())
-  picUrls    Json
-  thumbUrl   String?
-  labelType  String?
-  snapshots  Snapshot[]
+  id            Int        @id @default(autoincrement())
+  deviceId      String
+  channelId     String
+  alarmId       String
+  msgType       String
+  occurredAt    DateTime
+  receivedAt    DateTime   @default(now())
+  picUrls       Json
+  thumbUrl      String?
+  labelType     String?
+  snapshots     Snapshot[]
+  groupAnchorId Int?
+  groupAnchor   Alarm?     @relation("AlarmGroup", fields: [groupAnchorId], references: [id], onDelete: SetNull)
+  groupMembers  Alarm[]    @relation("AlarmGroup")
+  captureLeader Boolean    @default(true)
 
   @@unique([deviceId, channelId, alarmId])
+  @@index([deviceId, channelId, occurredAt])
+  @@index([groupAnchorId])
 }
 
 enum SnapshotSource {
