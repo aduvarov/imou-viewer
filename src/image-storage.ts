@@ -13,6 +13,7 @@ const sizeLimit = 16 * 1024 * 1024;
 export class ImageError extends Error {}
 
 function extension(bytes: Buffer): string {
+  if (bytes.toString('ascii', 0, 4) === 'DHAV') return 'dhav';
   if (bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return 'jpg';
   if (bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return 'png';
   if (bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP') return 'webp';
@@ -29,7 +30,7 @@ export class ImageStorage {
   constructor(private readonly settings: Settings) {}
 
   async save(id: number, link: string): Promise<string> {
-    for (const suffix of ['jpg', 'png', 'webp']) {
+    for (const suffix of ['jpg', 'png', 'webp', 'dhav']) {
       const file = `${id}.${suffix}`;
       try {
         await access(join(this.settings.snapshotDir, file));
