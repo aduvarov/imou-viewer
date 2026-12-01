@@ -36,6 +36,7 @@ export class CallbackController {
   @HttpCode(200)
   async receive(@Param('secret') secret: string, @Body() body: unknown,
                 @Headers() headers: Record<string, string | undefined>) {
+    const receivedAt = new Date();
     this.checkPath(secret);
     if (!headers['transfer-encoding'] && Number(headers['content-length'] ?? 0) === 0) return 'ok';
     if (body === undefined) throw new UnsupportedMediaTypeException();
@@ -43,7 +44,7 @@ export class CallbackController {
     if (!Object.keys(body).length) return 'ok';
 
     const event = authenticatedPayload(body, this.settings);
-    const { msgType, deviceId, channelId, alarmId, time, thumbUrl } = event;
+    const { msgType, deviceId, channelId, alarmId, time, thumbUrl, labelType } = event;
     if (!text(msgType)) throw new BadRequestException();
     if (!detectors.has(msgType)) {
       if (msgType === 'detection.trip.detected' &&
@@ -62,10 +63,22 @@ export class CallbackController {
     if (!Array.isArray(picUrls) || !picUrls.every(text) ||
         (thumbUrl != null && typeof thumbUrl !== 'string')) throw new BadRequestException();
 
+    const snapshots: Prisma.SnapshotCreateWithoutAlarmInput[] = [...new Set(picUrls)].map(url => ({
+      source: 'alarm', url, dueAt: receivedAt,
+    }));
+    if (snapshots.length === 0 && thumbUrl) {
+      snapshots.push({ source: 'thumbnail', url: thumbUrl, dueAt: receivedAt });
+    }
+    for (const delay of [0, 3000, 6000]) {
+      snapshots.push({ source: 'current', dueAt: new Date(receivedAt.getTime() + delay) });
+    }
+
     try {
       await this.db.alarm.create({ data: {
         deviceId, channelId, alarmId, msgType, occurredAt,
-        receivedAt: new Date(), picUrls, thumbUrl,
+        receivedAt, picUrls, thumbUrl,
+        labelType: typeof labelType === 'string' ? labelType : null,
+        snapshots: { create: snapshots },
       } });
     } catch (error: unknown) {
       // Единственный пользовательский уникальный ключ — (deviceId, channelId, alarmId).

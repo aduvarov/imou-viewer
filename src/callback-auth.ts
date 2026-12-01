@@ -1,6 +1,7 @@
 import { UnauthorizedException } from '@nestjs/common';
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { timingSafeEqual } from 'node:crypto';
 import { isObject, Settings } from './config';
+import { imouSign } from './imou-signature';
 
 export function equalSecret(actual: string, expected: string): boolean {
   const a = Buffer.from(actual);
@@ -19,9 +20,6 @@ export function authenticatedPayload(body: Record<string, unknown>, settings: Se
       !Number.isInteger(time) || Math.abs(Date.now() / 1000 - time) > 300) {
     throw new UnauthorizedException();
   }
-  const password = createHash('sha256').update(settings.appSecret).digest('hex');
-  const source = `time:${time},nonce:${nonce},appSecret:${settings.appSecret}`;
-  const expected = createHmac('sha256', password).update(source).digest('base64');
-  if (!equalSecret(sign, expected)) throw new UnauthorizedException();
+  if (!equalSecret(sign, imouSign(settings.appSecret, time, nonce))) throw new UnauthorizedException();
   return params;
 }

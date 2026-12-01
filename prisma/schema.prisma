@@ -17,6 +17,36 @@ model Alarm {
   receivedAt DateTime @default(now())
   picUrls    Json
   thumbUrl   String?
+  labelType  String?
+  snapshots  Snapshot[]
 
   @@unique([deviceId, channelId, alarmId])
+}
+
+enum SnapshotSource {
+  alarm
+  thumbnail
+  current
+}
+
+enum SnapshotStatus {
+  pending
+  saved
+  skipped
+  failed
+}
+
+model Snapshot {
+  id          Int            @id @default(autoincrement())
+  alarmId     Int
+  alarm       Alarm          @relation(fields: [alarmId], references: [id], onDelete: Cascade)
+  source      SnapshotSource
+  status      SnapshotStatus @default(pending)
+  dueAt       DateTime
+  requestedAt DateTime?
+  fileName    String?
+  url         String?
+  failure     String?
+
+  @@index([status, dueAt])
 }

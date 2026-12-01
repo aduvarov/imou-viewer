@@ -5,8 +5,11 @@ import { access, constants, mkdir } from 'node:fs/promises';
 import { ConfigError, Settings } from './config';
 import { Database } from './database';
 import { CallbackController } from './callback.controller';
+import { ImouClient } from './imou-client';
+import { ImageStorage } from './image-storage';
+import { SnapshotWorker } from './snapshot-worker';
 
-@Module({ controllers: [CallbackController], providers: [Database, Settings] })
+@Module({ controllers: [CallbackController], providers: [Database, Settings, ImouClient, ImageStorage, SnapshotWorker] })
 class AppModule {}
 
 async function bootstrap() {
@@ -17,6 +20,7 @@ async function bootstrap() {
   await access(settings.snapshotDir, constants.W_OK | constants.X_OK);
   app.enableShutdownHooks();
   await app.listen(settings.port, settings.host);
+  app.get(SnapshotWorker).start();
   console.info('Приёмник Imou запущен');
 }
 
