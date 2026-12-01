@@ -40,7 +40,13 @@ export class CallbackController {
     const event = authenticatedPayload(body, this.settings);
     const { msgType, deviceId, channelId, alarmId, time, thumbUrl } = event;
     if (!text(msgType)) throw new BadRequestException();
-    if (!detectors.has(msgType)) return 'ok';
+    if (!detectors.has(msgType)) {
+      if ((msgType === 'detection.intrusion.detected' || msgType === 'detection.trip.detected') &&
+          this.settings.cameras.has(JSON.stringify([deviceId, channelId]))) {
+        console.info(`Callback Imou получен: ${msgType}, пропущен фильтром архива`);
+      }
+      return 'ok';
+    }
     if (!text(deviceId) || !text(channelId) || !text(alarmId)) throw new BadRequestException();
     if (!this.settings.cameras.has(JSON.stringify([deviceId, channelId]))) return 'ok';
 
