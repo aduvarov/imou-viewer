@@ -7,7 +7,12 @@ import { authenticatedPayload, equalSecret } from './callback-auth';
 import { isObject, Settings } from './config';
 import { Database } from './database';
 
-const detectors = new Set(['detection.motion.detected', 'detection.person.detected', 'detection.vehicle.detected']);
+const detectors = new Set([
+  'detection.motion.detected',
+  'detection.person.detected',
+  'detection.vehicle.detected',
+  'detection.intrusion.detected',
+]);
 
 function text(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
@@ -41,7 +46,7 @@ export class CallbackController {
     const { msgType, deviceId, channelId, alarmId, time, thumbUrl } = event;
     if (!text(msgType)) throw new BadRequestException();
     if (!detectors.has(msgType)) {
-      if ((msgType === 'detection.intrusion.detected' || msgType === 'detection.trip.detected') &&
+      if (msgType === 'detection.trip.detected' &&
           this.settings.cameras.has(JSON.stringify([deviceId, channelId]))) {
         console.info(`Callback Imou получен: ${msgType}, пропущен фильтром архива`);
       }
