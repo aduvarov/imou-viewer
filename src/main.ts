@@ -8,8 +8,13 @@ import { CallbackController } from './callback.controller';
 import { ImouClient } from './imou-client';
 import { ImageStorage } from './image-storage';
 import { SnapshotWorker } from './snapshot-worker';
+import { GalleryController } from './gallery.controller';
+import { GalleryDecoder } from './gallery-decoder';
 
-@Module({ controllers: [CallbackController], providers: [Database, Settings, ImouClient, ImageStorage, SnapshotWorker] })
+@Module({
+  controllers: [CallbackController, GalleryController],
+  providers: [Database, Settings, ImouClient, ImageStorage, SnapshotWorker, GalleryDecoder],
+})
 class AppModule {}
 
 async function bootstrap() {

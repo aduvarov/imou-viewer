@@ -1,0 +1,83 @@
+import { BadRequestException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { alarmKind } from './alarm-grouping';
+
+export type Kind = ReturnType<typeof alarmKind>;
+export const kindNames: Record<Kind, string> = {
+  person: 'Человек',
+  vehicle: 'Автомобиль',
+  motion: 'Движение',
+  intrusion: 'Вторжение в зону',
+};
+
+const timeZone = 'Asia/Almaty';
+const zoneOffset = new Intl.DateTimeFormat('en', { timeZone, timeZoneName: 'longOffset' });
+const displayTime = new Intl.DateTimeFormat('ru-KZ', {
+  timeZone, day: 'numeric', month: 'long', year: 'numeric',
+  hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+});
+export const localTime = (date: Date) => displayTime.format(date);
+
+function dayStart(input: string, next = false) {
+  if (!/^[1-9]\d{3}-\d{2}-\d{2}$/.test(input)) throw new BadRequestException('Некорректная дата');
+  const day = new Date(`${input}T00:00:00.000Z`);
+  if (!Number.isFinite(+day) || day.toISOString().slice(0, 10) !== input) {
+    throw new BadRequestException('Некорректная дата');
+  }
+  if (next) day.setUTCDate(day.getUTCDate() + 1);
+  const offset = zoneOffset.formatToParts(new Date(+day + 12 * 3600000)).find(p => p.type === 'timeZoneName')?.value;
+  const match = /^GMT([+-])(\d{2}):(\d{2})$/.exec(offset ?? '');
+  if (!match) throw new Error('Asia/Almaty offset unavailable');
+  const minutes = (Number(match[2]) * 60 + Number(match[3])) * (match[1] === '-' ? -1 : 1);
+  return new Date(+day - minutes * 60000);
+}
+
+export function galleryFilters(query: Record<string, unknown>) {
+  function value(key: string) {
+    const item = query[key];
+    if (item == null) return '';
+    if (typeof item !== 'string') throw new BadRequestException('Некорректный фильтр');
+    return item;
+  }
+  const camera = value('camera');
+  const type = value('type');
+  const from = value('from');
+  const to = value('to');
+  const before = value('before');
+  if (type && !Object.hasOwn(kindNames, type)) throw new BadRequestException('Неизвестный детектор');
+  if (from && to && from > to) throw new BadRequestException('Проверьте порядок дат');
+  const dates = { gte: from ? dayStart(from) : undefined, lt: to ? dayStart(to, true) : undefined };
+  return {
+    values: { camera, type, from, to },
+    dates,
+    kind: (type || undefined) as Kind | undefined,
+    before: before ? positiveId(before) : undefined,
+  };
+}
+
+export function positiveId(value: string) {
+  if (!/^[1-9]\d{0,14}$/.test(value)) throw new BadRequestException('Некорректный идентификатор');
+  const id = Number(value);
+  if (id > 2147483647) throw new BadRequestException("Некорректный идентификатор");
+  return id;
+}
+
+export function kindFilter(kind: Kind): Prisma.AlarmWhereInput {
+  const person = 'detection.person.detected';
+  const vehicle = 'detection.vehicle.detected';
+  const motion = 'detection.motion.detected';
+  if (kind === 'person' || kind === 'vehicle') {
+    return { OR: [
+      { msgType: kind === 'person' ? person : vehicle },
+      { msgType: { notIn: [person, vehicle] }, labelType: kind === 'person' ? 'humanAlarm' : 'carAlarm' },
+    ] };
+  }
+  const withoutKnownLabel: Prisma.AlarmWhereInput = {
+    OR: [{ labelType: null }, { labelType: { notIn: ['humanAlarm', 'carAlarm', 'motionAlarm'] } }],
+  };
+  if (kind === 'motion') return {
+    msgType: { notIn: [person, vehicle] },
+    OR: [{ labelType: 'motionAlarm' }, { msgType: motion, ...withoutKnownLabel }],
+  };
+  return { msgType: { notIn: [person, vehicle, motion] }, ...withoutKnownLabel };
+}
